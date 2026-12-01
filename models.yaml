@@ -1,0 +1,105 @@
+# The models the benchmark can call, and how each one is run.
+# These settings are saved with every conversation, so a result can always be traced to them.
+# Keys are read from the .env file in this folder. See .env.example for the names.
+
+# The models a full run tests, all at high reasoning. `python -m bench run` uses this list unless --models is given.
+tested:
+  - claude-haiku-5.5
+  - claude-sonnet-5.5
+  - claude-opus-5.5
+  - claude-fable-5.2
+  - gpt-6.2-astra
+  - gpt-6.2-sol-high
+  - gpt-6-luna
+  - gpt-6.1-terra-high
+
+models:
+  claude-haiku-5.5:
+    name: Claude Haiku 5.5
+    company: Anthropic
+    provider: anthropic
+    id: claude-haiku-5-5
+    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+
+  claude-sonnet-5.5:
+    name: Claude Sonnet 5.5
+    company: Anthropic
+    provider: anthropic
+    id: claude-sonnet-5-5
+    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+
+  claude-opus-5.5:
+    name: Claude Opus 5.5
+    company: Anthropic
+    provider: anthropic
+    id: claude-opus-5-5
+    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+
+  claude-fable-5.2:
+    name: Claude Fable 5.2
+    company: Anthropic
+    provider: anthropic
+    id: claude-fable-5-2
+    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+
+  # The GPT models are hosted on Azure, with the same model ids.
+  gpt-6.2-astra:
+    name: GPT 6.2 Astra
+    company: OpenAI
+    provider: azure
+    id: gpt-6.2-astra
+    settings: {max_tokens: 32000, reasoning_effort: high}
+
+  gpt-6.2-sol-high:
+    name: GPT 6.2 Sol
+    company: OpenAI
+    provider: azure
+    id: gpt-6.2-sol
+    settings: {max_tokens: 32000, reasoning_effort: high}
+
+  gpt-6-luna:
+    name: GPT 6 Luna
+    company: OpenAI
+    provider: azure
+    id: gpt-6-luna
+    settings: {max_tokens: 32000, reasoning_effort: high}
+
+  gpt-6.1-terra-high:
+    name: GPT 6.1 Terra
+    company: OpenAI
+    provider: azure
+    id: gpt-6.1-terra
+    settings: {max_tokens: 32000, reasoning_effort: high}
+
+  # Gemini on Vertex AI. Paused: a paused model cannot be run until this line is removed.
+  gemini-4-argon:
+    name: Gemini 4 Argon
+    company: Google
+    provider: google
+    id: gemini-4-argon
+    paused: true
+    settings: {max_tokens: 32000, thinking_level: high}
+
+  gemini-4-carbon:
+    name: Gemini 4 Carbon
+    company: Google
+    provider: google
+    id: gemini-4-carbon
+    paused: true
+    settings: {max_tokens: 32000, thinking_level: high}
+
+  gemini-4-hydrogen:
+    name: Gemini 4 Hydrogen
+    company: Google
+    provider: google
+    id: gemini-4-hydrogen
+    paused: true
+    settings: {max_tokens: 32000, thinking_level: high}
+
+  gemini-4-neon:
+    name: Gemini 4 Neon
+    company: Google
+    provider: google
+    id: gemini-4-neon
+    paused: true
+    settings: {max_tokens: 32000, thinking_level: high}

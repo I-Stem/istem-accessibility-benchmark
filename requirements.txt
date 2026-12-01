@@ -1,0 +1,4 @@
+pyyaml>=6
+huggingface_hub>=0.24     # fetches the tasks
+pyarrow>=15               # reads them
+anthropic>=2.12           # only for Claude models

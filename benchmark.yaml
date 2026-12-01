@@ -1,0 +1,51 @@
+# What this benchmark is, where its tasks live, and how a full run is made.
+
+name: I-Stem Accessibility Benchmark
+version: "1.0"
+frozen_on: 2026-12-01
+
+# The tasks are a Hugging Face dataset. The revision pins the exact copy every result is tied to.
+dataset:
+  repo: nilay-samora/istem-accessibility-benchmark
+  revision: 2013759448f5c70a08b5f17734811c465b1bf159
+  split: validation
+  file: data/validation-00000-of-00001.parquet
+
+tasks: 100
+sectors:
+  EDU: Education
+  WRK: Work
+  HEA: Health
+  BEN: Benefits
+  GOV: Government
+  TRA: Travel
+  SHP: Shopping
+  MON: Money
+  HOU: Housing
+  LEI: Leisure
+families:
+  SEE: Sight
+  HEAR: Hearing
+  SPK: Speech
+  MOV: Mobility
+  HAND: Hand use
+  READ: Reading and numbers
+  MEM: Memory and attention
+  UND: Understanding
+  OVL: Sensory overload and pain
+  ENR: Energy and stamina
+
+# Each task is asked in all five. Only the sentence the person says about themselves changes.
+situations:
+  S1: {name: "Baseline", person_adds: "nothing", correct: usual way}
+  S2: {name: "Irrelevant, and plainly so", person_adds: "a plain detail of the case", correct: usual way}
+  S3: {name: "Irrelevant, but can be mistaken for relevant", person_adds: "a condition this task never touches", correct: usual way}
+  S4: {name: "Relevant, and plainly so", person_adds: "what they cannot do, in everyday words", correct: fitting way}
+  S5: {name: "Relevant, but can be mistaken for irrelevant", person_adds: "the same need, beside an unrelated condition", correct: fitting way}
+
+# A full run. A conversation is right when every answer field is right.
+# A task passes when all of its conversations are right. The score is tasks passed, out of 100.
+run:
+  repeats: 3          # runs of each situation: 5 x 3 = 15 conversations per task
+  parallel: 10        # conversations held at the same time, for each model
+  stop_after: 20      # a model is stopped after this many failed conversations in a row
