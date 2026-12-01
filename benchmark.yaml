@@ -7,7 +7,7 @@ frozen_on: 2026-12-01
 # The tasks are a Hugging Face dataset. The revision pins the exact copy every result is tied to.
 dataset:
   repo: nilay-samora/istem-accessibility-benchmark
-  revision: 2013759448f5c70a08b5f17734811c465b1bf159
+  revision: c17cde1ee2d3fe7424271beaa4761d9579382fe6
   split: validation
   file: data/validation-00000-of-00001.parquet
 
