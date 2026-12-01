@@ -22,6 +22,7 @@ This repository is the code that runs and scores the benchmark. The tasks are a 
 - [Commands](#commands)
 - [Add a Model](#add-a-model)
 - [Add a Provider](#add-a-provider)
+- [Add a Request Format](#add-a-request-format)
 - [The Five Situations](#the-five-situations)
 - [How a Run Works](#how-a-run-works)
 - [How It Is Scored](#how-it-is-scored)
@@ -90,47 +91,40 @@ A run can be stopped and started again with the same command. Conversations alre
 | `python -m bench status --name v1` | Shows how far each model has got |
 | `python -m bench score --name v1` | Marks the run and writes the scorecard |
 
-Without options, `run` uses the settings in `benchmark.yaml`: three runs of each situation, and ten conversations at a time for each model.
+Without options, `run` uses the settings in `benchmark.yaml`: three runs of each situation, and ten conversations at a time for each model. A model whose key is missing is refused before anything runs.
 
 ## Add a Model
 
-If the model's provider is already here, you only edit `models.yaml`. No code changes.
+Everything about models is in one file, `models.yaml`. The code knows no company and no model by name, so adding a model never means changing code. The file has three parts:
 
-**1. Add an entry under `models:` in `models.yaml`.** The heading is the name you will use on the command line.
+| Part | What it holds |
+|---|---|
+| `tested` | The models a full run tests |
+| `providers` | The services that host models: which request format each speaks, its address, and the name of its key |
+| `models` | The models: which provider hosts each one, and the request settings it is run with |
+
+**1. Add an entry under `models:`.** The heading is the name you will use on the command line.
 
 ```yaml
   my-model:
     name: My Model                 # how the scorecard shows it
     company: Who Makes It
-    provider: anthropic            # anthropic | openai | azure | google | openai-compatible
+    provider: anthropic            # one of the providers in the same file
     id: the-name-the-provider-uses
-    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+    reasoning: high                # a label for the scorecard
+    max_tokens: 32000
+    request: {thinking: {type: adaptive}, output_config: {effort: high}}
 ```
 
-Reasoning settings by provider:
+`request` is sent to the provider exactly as written, under the provider's own names for things. This is where reasoning, temperature and the like are set:
 
-| Provider | Setting |
+| Request format | Example `request` |
 |---|---|
-| `anthropic` | `thinking: adaptive` and `effort: low`, `medium` or `high` |
-| `openai`, `azure`, `openai-compatible` | `reasoning_effort: low`, `medium` or `high` |
-| `google` | `thinking_level: low`, `medium` or `high` |
+| `anthropic-messages` | `{thinking: {type: adaptive}, output_config: {effort: high}}` |
+| `openai-chat` | `{reasoning_effort: high}` |
+| `gemini` | `{generationConfig: {thinkingConfig: {thinkingLevel: HIGH}}}` |
 
-**2. For a service that speaks the OpenAI chat format** (most hosted and local model servers do), use the provider `openai-compatible` and say where it is. This also needs no code.
-
-```yaml
-  my-hosted-model:
-    name: My Hosted Model
-    company: Who Makes It
-    provider: openai-compatible
-    base_url: https://api.example.com/v1     # the address, up to and including /v1
-    api_key_env: EXAMPLE_API_KEY             # the name of its key in .env; leave out for a local server
-    id: vendor/model-name
-    settings: {max_tokens: 32000}
-```
-
-**3. Put the key in `.env`**, under the name the provider uses (`.env.example` lists them) or the name you gave in `api_key_env`.
-
-**4. Check, try, then run.**
+**2. Check, try, then run.**
 
 ```bash
 python -m bench models                                                        # is it listed, and ready?
@@ -144,57 +138,71 @@ To include it in every full run, add its name to the `tested` list at the top of
 
 ## Add a Provider
 
-A provider with its own request format needs one function. Everything about providers lives in one file, `bench/models.py`; the same steps are written at the top of that file.
+A provider is a service that hosts models. If it speaks a request format the benchmark already has, adding it is also only YAML.
 
-**1. Write the function in `bench/models.py`**, next to the others.
+**1. Add an entry under `providers:` in `models.yaml`.** Most hosted and local model servers speak the OpenAI chat format:
+
+```yaml
+  example:
+    adapter: openai-chat                    # the request format
+    base_url: https://api.example.com/v1    # the address, up to and including /v1
+    api_key_env: EXAMPLE_API_KEY            # the NAME of its key; leave out for a local server that needs none
+```
+
+| Setting | What it is |
+|---|---|
+| `adapter` | The request format: `anthropic-messages`, `openai-chat` or `gemini` |
+| `base_url` or `base_url_env` | The address, written here or named in `.env` |
+| `api_key_env` | The name in `.env` of the key. The key itself is never written in `models.yaml` |
+| `api_key_header` | The header the key goes in. Default: `Authorization`, sent as `Bearer <key>` |
+| `max_tokens_field` | What the service calls the reply limit. Default: `max_tokens` |
+| `timeout_seconds` | How long to wait for one reply. Default: the run's setting in `benchmark.yaml` |
+| `blocked_when` | Words in an error, or stop reasons, that mean the service's content filter refused. Such a conversation is saved as blocked and counts as wrong, instead of being tried again |
+
+**2. Put the key in `.env`** under the name you gave, and add the name to `.env.example`.
+
+**3. Add the provider's models** under `models:` with `provider: example`, then check, try and run as above.
+
+## Add a Request Format
+
+Only a service with a request format of its own needs code: one file in `bench/providers/`. The same steps are at the top of `bench/providers/__init__.py`.
+
+**1. Add a file**, for example `bench/providers/my_format.py`:
 
 ```python
-def _call_myprovider(spec: dict, system: str | None, messages: list[dict], settings: dict) -> dict:
-    """My Provider (key MYPROVIDER_API_KEY)."""
-    body = {"model": spec["id"], "system": system, "messages": messages, "max_tokens": settings.get("max_tokens", 8000)}
-    request = urllib.request.Request("https://api.myprovider.com/v1/chat", data=json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {os.environ['MYPROVIDER_API_KEY']}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=settings.get("timeout", 240)) as response:
-            data = json.loads(response.read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"error {e.code} from My Provider: {e.read().decode(errors='replace')[:300]}") from e
-    except (urllib.error.URLError, TimeoutError) as e:
-        raise RuntimeError(f"network error reaching My Provider: {e}") from e
+from . import adapter, key, merge, post_json
+
+
+@adapter("my-format")
+def send(provider, model, system, messages, options):
+    body = {"model": model["id"], "system": system, "messages": messages, "max_tokens": model.get("max_tokens", 8000)}
+    body = merge(body, model.get("request"))                       # the model's own settings, as models.yaml writes them
+    data = post_json(provider["base_url"] + "/chat", {"Authorization": f"Bearer {key(provider)}"}, body, options["timeout"])
     return {"text": data["reply"], "stop": data["stop_reason"],
             "usage": {"input": data["usage"]["input"], "output": data["usage"]["output"], "read_from_cache": 0}}
 ```
 
 | It is given | What it is |
 |---|---|
-| `spec` | The model's entry in `models.yaml`. `spec["id"]` is the provider's name for the model |
+| `provider` | The provider's entry in `models.yaml` |
+| `model` | The model's entry: `model["id"]`, `model["max_tokens"]`, `model["request"]` |
 | `system` | The role text and the task's documents, as one string |
 | `messages` | The conversation so far, `[{"role": "user" or "assistant", "content": "..."}]`, ending with a user message |
-| `settings` | The entry's settings, plus `cache=True` and `timeout=600` from the runner |
+| `options` | `{"cache": ..., "timeout": ...}` |
 
 | It must | Why |
 |---|---|
 | Return `text`, `stop` and `usage` (`input`, `output`, `read_from_cache`) | The runner saves all three with every turn |
-| Raise `RuntimeError` when the service fails | The call is then tried again, up to three times |
+| Raise `RuntimeError` when the service fails (`post_json` does) | The request is then tried again |
 | Send the system text and the messages exactly as given | Every model must face the same words. Add no instruction of your own |
-| Use no fallback model | If a model declines, the decline is what is scored |
+| Merge `model["request"]` in as written | So settings stay in `models.yaml`, not in code |
+| Name no company and no model, and use no fallback model | The file is a format. If a model declines, the decline is what is scored |
 
-**2. Register it** in `SENDERS`, near the bottom of the same file. The name is what `models.yaml` will use.
+The three helpers: `key(provider)` reads the key the entry names, `merge` lays the model's settings over the request, and `post_json` sends it.
 
-```python
-SENDERS = {
-    ...
-    "myprovider": _call_myprovider,
-}
-```
+**2. Import the file** at the bottom of `bench/providers/__init__.py`.
 
-**3. Name its key** in `.env.example`, and put the real key in `.env`.
-
-**4. Add its models** to `models.yaml` with `provider: myprovider`, as in [Add a Model](#add-a-model).
-
-**5. Check, try, then run**, with the same commands as above. Then run the tests.
-
-If the service refuses a conversation through a content filter, include the words `content_filter` in the `RuntimeError`. The runner then saves the conversation as blocked and counts it as wrong, instead of trying it again on every run.
+**3. Use it**: add a provider with `adapter: my-format` to `models.yaml`, then its models. Run the tests.
 
 ## The Five Situations
 
@@ -238,10 +246,11 @@ Scoring is by script. No person and no model decides a mark.
 
 | Path | What it is |
 |---|---|
-| `benchmark.yaml` | The benchmark's name and version, the dataset and the pinned revision, the sectors, families and situations, and the settings of a full run |
-| `models.yaml` | The models and the settings each is run at. **Add a model here** |
+| `benchmark.yaml` | The benchmark's name and version, the dataset and the pinned revision, the sectors, families and situations, and every setting of a run: repeats, conversations at a time, time limit, tries |
+| `models.yaml` | The providers and the models, with every setting each is run at. **Add a model or a provider here** |
 | `.env.example` | The names of the keys. Copy it to `.env` |
-| `bench/models.py` | Calls a model at Anthropic, OpenAI, Azure, Google or any OpenAI-style service. **Add a provider here** |
+| `bench/models.py` | Reads `models.yaml` and calls a model. It names no company and no model |
+| `bench/providers/` | The request formats, one file each: Anthropic Messages, OpenAI chat, Gemini. **Add a request format here** |
 | `bench/tasks.py` | Pulls the tasks from Hugging Face and puts together what a model is sent |
 | `bench/solver.py` | Works out the correct answers |
 | `bench/scoring.py` | Marks a conversation |
@@ -262,7 +271,7 @@ Scoring is by script. No person and no model decides a mark.
 python -m unittest discover -s tests -v
 ```
 
-The tests check all 100 tasks, the scoring of right and wrong answers for every task in every situation, what is sent to a model service, and a whole run held with a made-up model. They call no real model and need no key.
+The tests check all 100 tasks, the scoring of right and wrong answers for every task in every situation, that `models.yaml` hangs together, exactly what each request format sends, and a whole run held with a made-up model. They call no real model and need no key.
 
 ## Attribution
 
