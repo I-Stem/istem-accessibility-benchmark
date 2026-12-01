@@ -60,19 +60,13 @@ def cmd_run(args) -> int:
 
 def cmd_models(args) -> int:
     """The models of models.yaml, and whether each can be run as things stand."""
-    import os
     from . import models
-    needs = {"anthropic": ["ANTHROPIC_API_KEY"], "openai": ["OPENAI_API_KEY"], "azure": ["AZURE_OPENAI_URL", "AZURE_OPENAI_API_KEY"],
-             "google": ["GEMINI_PROJECT"]}
-    print("| Model | Name | Provider | Reasoning | In a full run | Ready |")
-    print("|---|---|---|---|---|---|")
+    print("| Model | Name | Provider | Format | Reasoning | In a full run | Ready |")
+    print("|---|---|---|---|---|---|---|")
     for key, spec in models.MODELS.items():
-        s = spec.get("settings", {})
-        wanted = needs.get(spec["provider"], [spec["api_key_env"]] if spec.get("api_key_env") else [])
-        missing = [k for k in wanted if not os.environ.get(k)]
-        ready = "paused" if spec.get("paused") else "no provider code" if spec["provider"] not in models.SENDERS else ("missing " + ", ".join(missing)) if missing else "yes"
-        print(f"| {key} | {spec.get('name', key)} | {spec['provider']} | {s.get('effort') or s.get('reasoning_effort') or s.get('thinking_level') or ''} | "
-              f"{'yes' if key in models.TESTED else 'no'} | {ready} |")
+        provider = models.PROVIDERS.get(spec.get("provider"), {})
+        print(f"| {key} | {spec.get('name', key)} | {spec.get('provider')} | {provider.get('adapter', '')} | {spec.get('reasoning', '')} | "
+              f"{'yes' if key in models.TESTED else 'no'} | {models.ready(key)} |")
     return 0
 
 

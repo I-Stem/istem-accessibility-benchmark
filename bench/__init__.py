@@ -13,6 +13,7 @@ solver.py   works out the correct answer of a task in each situation, from the t
 scoring.py  marks one conversation against the correct answer
 run.py      holds the conversations with the tested models and saves every turn
 report.py   writes the scorecard
-models.py   calls a model, whichever company hosts it
+models.py   reads models.yaml and calls a model, whichever service hosts it
+providers/  the request formats: one file each, and nothing in them names a company or a model
 dates.py    working days, closures and cut-off times
 """

@@ -38,7 +38,6 @@ def score(name: str) -> int:
     for key in sorted({x["model"] for x in scored}):
         mine = [x for x in scored if x["model"] == key]
         spec = manifest["models"].get(key) or models.MODELS.get(key, {})
-        settings = spec.get("settings", {})
         task_rows = []
         for task_id in manifest["tasks"]:
             rows = [x for x in mine if x["task"] == task_id]
@@ -50,7 +49,7 @@ def score(name: str) -> int:
         finished = [t for t in task_rows if t["finished"]]
         board.append({
             "key": key, "name": spec.get("name", key), "company": spec.get("company", ""),
-            "setting": settings.get("effort") or settings.get("reasoning_effort") or settings.get("thinking_level") or "",
+            "setting": str(spec.get("reasoning", "")),
             "tasks_passed": sum(t["passed"] for t in finished), "tasks_finished": len(finished), "tasks_total": len(task_rows),
             "conversations_right": sum(x["all_right"] for x in mine), "conversations": len(mine), "blocked": sum(x["blocked"] for x in mine),
             "by_situation": {s: [sum(x["all_right"] for x in mine if x["situation"] == s), sum(1 for x in mine if x["situation"] == s)] for s in T.SITUATIONS},

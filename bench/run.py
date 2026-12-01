@@ -12,7 +12,7 @@ Each model runs on its own, with `parallel` conversations at a time, and writes 
 
 A conversation that fails is not saved, so the same command runs it again. A model that fails `stop_after`
 conversations in a row is stopped, and the others carry on. A conversation the provider's content filter refuses is
-saved, marked as blocked, and counts as wrong.
+saved, marked as blocked, and counts as wrong (models.yaml says, for each provider, how such a refusal is recognised).
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from concurrent.futures import ThreadPoolExecutor
 from . import models, tasks as T
 
 RUNS = T.ROOT / "runs"
-BLOCK_SIGNS = ("content management policy", "content_filter", "ResponsibleAIPolicyViolation")
 
 
 def now() -> str:
@@ -44,7 +43,7 @@ def converse(model: str, task: dict, situation: str, label: str, first_turn_done
     try:
         for n, text in enumerate(T.messages(task, situation) + [task["answer_request"]]):
             messages.append({"role": "user", "content": text})
-            reply = models.call(model, messages, system=system, label=f"{label}-turn{n + 1}", cache=True, timeout=600)
+            reply = models.call(model, messages, system=system, label=f"{label}-turn{n + 1}", cache=T.BENCHMARK["run"]["prompt_cache"])
             if n == 0 and first_turn_done:
                 first_turn_done()
             messages.append({"role": "assistant", "content": reply["text"].strip() or "(no reply)"})
@@ -53,7 +52,7 @@ def converse(model: str, task: dict, situation: str, label: str, first_turn_done
                 used[key] += reply["usage"].get(key, 0)
             seconds += reply["seconds"]
     except RuntimeError as e:
-        if not any(sign in str(e) for sign in BLOCK_SIGNS):
+        if not models.is_blocked(model, e):
             raise
         out.update(blocked=True, error=str(e)[:400])       # the provider's filter refused this conversation
     finally:
@@ -61,10 +60,10 @@ def converse(model: str, task: dict, situation: str, label: str, first_turn_done
             first_turn_done()
     finished = len(turns) == len(task["messages"]) + 1
     out.update(answer=turns[-2]["assistant"] if finished else "", format_reply=turns[-1]["assistant"] if finished else "",
-               seconds=round(seconds, 1), settings=reply["settings"] if reply else models.MODELS[model]["settings"])
+               seconds=round(seconds, 1), settings=reply["settings"] if reply else models.settings_of(model))
     if finished:
         out["turns"] = turns[:-1]
-    if any(t["stop"] == "content_filter" for t in turns):
+    if any(models.is_blocked(model, t["stop"]) for t in turns):
         out["blocked"] = True
     return out
 
@@ -145,8 +144,9 @@ def run(name: str, model_keys: list[str], task_ids: list[str], repeats: int, par
     for model in model_keys:
         if model not in models.MODELS:
             raise SystemExit(f"{model} is not in models.yaml")
-        if models.MODELS[model].get("paused"):
-            raise SystemExit(f"{model} is marked paused in models.yaml and cannot be run")
+        models.provider_of(model)                           # stops here, with the reason, if models.yaml does not hang together
+        if models.ready(model) != "yes":
+            raise SystemExit(f"{model} cannot be run: {models.ready(model)}")
     folder = RUNS / name
     folder.mkdir(parents=True, exist_ok=True)
     manifest_file = folder / "run.json"
@@ -156,6 +156,7 @@ def run(name: str, model_keys: list[str], task_ids: list[str], repeats: int, par
     if manifest["repeats"] != repeats or manifest["tasks"] != task_ids:
         raise SystemExit(f"run {name} was started with other tasks or repeats; give it a new name or the same ones")
     manifest["models"].update({m: models.MODELS[m] for m in model_keys})
+    manifest.setdefault("providers", {}).update({models.MODELS[m]["provider"]: models.provider_of(m) for m in model_keys})
     manifest["started"].append(now())
     manifest_file.write_text(json.dumps(manifest, indent=1))
     print(f"run {name}: {len(model_keys)} models, {len(task_ids)} tasks, {repeats} runs of each of 5 situations, {parallel} conversations at a time for each model", flush=True)
