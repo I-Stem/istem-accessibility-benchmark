@@ -309,9 +309,9 @@ If you use the benchmark, please cite it:
   author       = {Bhatnagar, Nilay K.},
   title        = {I-Stem Accessibility Benchmark},
   organization = {I-Stem},
+  publisher    = {GitHub},
   year         = {2026},
   version      = {1.0},
-  howpublished = {\url{https://github.com/I-Stem/istem-accessibility-benchmark}},
-  note         = {Dataset: \url{https://huggingface.co/datasets/nilay-samora/istem-accessibility-benchmark}}
+  url          = {https://github.com/I-Stem/istem-accessibility-benchmark}
 }
 ```
