@@ -231,6 +231,11 @@ class TheModelsFile(unittest.TestCase):
         self.assertFalse(models.is_blocked("gpt-6.2-sol-high", "stop"))
         self.assertFalse(models.is_blocked("claude-opus-5.5", "end_turn"))
 
+    def test_a_dropped_connection_counts_as_a_failure_to_try_again(self):
+        for broken in (ConnectionResetError(54, "Connection reset by peer"), TimeoutError("timed out")):
+            with mock.patch.object(providers.urllib.request, "urlopen", side_effect=broken), self.assertRaises(RuntimeError):
+                providers.post_json("https://api.example.com/v1/chat/completions", {}, {"a": 1}, 5)
+
     def test_a_failed_request_is_tried_again_and_a_refusal_is_not(self):
         tries = []
 

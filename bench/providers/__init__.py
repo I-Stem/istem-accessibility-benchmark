@@ -81,7 +81,7 @@ def post_json(url: str, headers: dict, body: dict, timeout: float) -> dict:
             return json.loads(response.read())
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"error {e.code} from the model service: {e.read().decode(errors='replace')[:300]}") from e
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:      # a dropped connection or a cut-off reply
         raise RuntimeError(f"network error reaching the model service: {e}") from e
 
 
