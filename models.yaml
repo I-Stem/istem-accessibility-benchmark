@@ -13,7 +13,7 @@
 #                         openai-chat          the OpenAI chat format, which most hosted and local model servers speak
 #                         gemini               Google's generateContent format
 # TO ADD A REQUEST FORMAT: one file in bench/providers/. The steps are at the top of bench/providers/__init__.py.
-# Then:  python -m bench models      (is everything listed, and is each key set?)
+# Then:  python -m bench models      (is everything listed, is each entry sound, and is each key set?)
 
 # `python -m bench run` uses this list unless --models is given.
 tested:
@@ -31,7 +31,11 @@ tested:
 #   adapter            the request format (see above). Required.
 #   base_url           the service's address        } one of these two, for openai-chat
 #   base_url_env       the name in .env of the address }
-#   url                a whole address with {model} and other {names} in it, for gemini
+#   url                for gemini: the whole address, with {model} in it and any other {name}. A name is filled from the
+#                      entry itself (location: global) or from .env through a setting ending in _env (project_env: ...)
+#   auth               for gemini: "gcloud" signs in with a token from the gcloud login on this machine
+#   account_env        with auth: gcloud, the name in .env of the gcloud account to sign in as. Optional.
+#   prompt_cache       true if the service can read text it was already sent from a cache when asked to
 #   api_key_env        the name in .env of the key. Left out for a local server that needs none.
 #   api_key_header     the header the key goes in. Default: "Authorization", sent as "Bearer <key>".
 #   max_tokens_field   what the service calls the reply limit. Default: max_tokens.
@@ -84,6 +88,8 @@ providers:
 #   max_tokens      the limit on one reply
 #   request         sent to the provider exactly as written, under the provider's own names for things.
 #                   This is where reasoning, temperature and the like are set. Nothing in the code knows these names.
+#                   It may not set what the benchmark fills in itself: the model, the role text, the conversation,
+#                   the reply limit.
 #   paused: true    the model cannot be run until the line is removed
 # ----------------------------------------------------------------------------------------------------------------
 models:

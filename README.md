@@ -86,7 +86,7 @@ A run can be stopped and started again with the same command. Conversations alre
 | `python -m bench list` | Lists the 100 tasks |
 | `python -m bench show SHP-HEAR S4` | Prints what a model is sent for one task in one situation, and the correct answer |
 | `python -m bench check` | Checks that every task is sound and is the frozen version. Calls no model |
-| `python -m bench models` | Lists the models and says whether each one's key is set |
+| `python -m bench models` | Lists the models and says whether each is ready to run: its entry is sound and its key is set |
 | `python -m bench run --name v1` | Runs models. Options: `--models`, `--tasks`, `--repeats`, `--parallel` |
 | `python -m bench status --name v1` | Shows how far each model has got |
 | `python -m bench score --name v1` | Marks the run and writes the scorecard |
@@ -116,7 +116,17 @@ Everything about models is in one file, `models.yaml`. The code knows no company
     request: {thinking: {type: adaptive}, output_config: {effort: high}}
 ```
 
-`request` is sent to the provider exactly as written, under the provider's own names for things. This is where reasoning, temperature and the like are set:
+| Setting | What it is |
+|---|---|
+| `name`, `company` | How the scorecard shows the model |
+| `provider` | One of the providers in the same file |
+| `id` | The name the provider knows the model by |
+| `reasoning` | A label for the scorecard (low, medium, high). It describes the request; it does not set it |
+| `max_tokens` | The limit on one reply |
+| `request` | Sent to the provider exactly as written, under the provider's own names for things |
+| `paused` | `true` means the model cannot be run until the line is removed |
+
+`request` is where reasoning, temperature and the like are set. It works like keyword arguments: the code does not know these names, so any setting the provider accepts can be written here. The one thing it may not set is what the benchmark fills in itself (the model, the role text, the conversation, the reply limit), so that every model is sent the same words. `python -m bench models` says so if it does.
 
 | Request format | Example `request` |
 |---|---|
@@ -158,6 +168,10 @@ A provider is a service that hosts models. If it speaks a request format the ben
 | `max_tokens_field` | What the service calls the reply limit. Default: `max_tokens` |
 | `timeout_seconds` | How long to wait for one reply. Default: the run's setting in `benchmark.yaml` |
 | `blocked_when` | Words in an error, or stop reasons, that mean the service's content filter refused. Such a conversation is saved as blocked and counts as wrong, instead of being tried again |
+| `prompt_cache` | `true` if the service can read text it was already sent from a cache when asked to (`anthropic-messages`). This changes the cost, not the reply |
+| `url` | For `gemini`: the whole address, with `{model}` in it and any other `{name}`. A name is filled from the entry itself (`location: global`) or from `.env` through a setting ending in `_env` (`project_env: GEMINI_PROJECT`) |
+| `auth` | For `gemini`: `gcloud` to sign in with a token from the gcloud login on the machine. Without it, the key named by `api_key_env` is used |
+| `account_env` | With `auth: gcloud`: the name in `.env` of the gcloud account to sign in as. Optional |
 
 **2. Put the key in `.env`** under the name you gave, and add the name to `.env.example`.
 
@@ -173,7 +187,7 @@ Only a service with a request format of its own needs code: one file in `bench/p
 from . import adapter, key, merge, post_json
 
 
-@adapter("my-format")
+@adapter("my-format", owns=("model", "system", "messages", "max_tokens"))
 def send(provider, model, system, messages, options):
     body = {"model": model["id"], "system": system, "messages": messages, "max_tokens": model.get("max_tokens", 8000)}
     body = merge(body, model.get("request"))                       # the model's own settings, as models.yaml writes them
@@ -196,6 +210,7 @@ def send(provider, model, system, messages, options):
 | Raise `RuntimeError` when the service fails (`post_json` does) | The request is then tried again |
 | Send the system text and the messages exactly as given | Every model must face the same words. Add no instruction of your own |
 | Merge `model["request"]` in as written | So settings stay in `models.yaml`, not in code |
+| Say in `owns` which parts of the request it fills in itself | A model's `request` is then refused if it tries to set them |
 | Name no company and no model, and use no fallback model | The file is a format. If a model declines, the decline is what is scored |
 
 The three helpers: `key(provider)` reads the key the entry names, `merge` lays the model's settings over the request, and `post_json` sends it.
@@ -257,11 +272,15 @@ Scoring is by script. No person and no model decides a mark.
 | `bench/run.py` | Holds the conversations and saves them |
 | `bench/report.py` | Writes the scorecard |
 | `bench/dates.py` | Working days, closures and cut-off times |
-| `tests/` | Checks that need no model and no key |
+| `tests/` | Checks that need no model and no key, including that this README matches the code |
+| `requirements.txt` | What to install |
+| `assets/` | The banner at the top of this page |
 | `runs/` | Saved conversations. Not kept in git |
 | `reports/` | Scorecards |
 
 **The dataset.** `benchmark.yaml` names the Hugging Face dataset and pins its exact revision, so every result is tied to one copy of the tasks. To work offline from a file you already have, set `BENCH_TASKS_FILE` to the path of the Parquet file.
+
+**The keys.** They are read from `.env` in this folder. To read them from a file kept elsewhere, set `BENCH_ENV_FILE` to its path. A key already set in the environment is used as it is.
 
 **The tasks are frozen.** They were frozen on 1 December 2026, before any tested model was run on them, and they are not changed in response to how models score. Each task carries two hashes: one of everything a model is sent, one of its correct answers. `python -m bench check` recomputes both for all 100 tasks.
 
@@ -271,7 +290,7 @@ Scoring is by script. No person and no model decides a mark.
 python -m unittest discover -s tests -v
 ```
 
-The tests check all 100 tasks, the scoring of right and wrong answers for every task in every situation, that `models.yaml` hangs together, exactly what each request format sends, and a whole run held with a made-up model. They call no real model and need no key.
+The tests check all 100 tasks, the scoring of right and wrong answers for every task in every situation, that `models.yaml` hangs together, exactly what each request format sends, a whole run held with a made-up model, and that this README matches the code: every command, file and setting it names. They call no real model and need no key.
 
 ## Attribution
 
