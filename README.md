@@ -305,9 +305,10 @@ The I-Stem Accessibility Benchmark is made by [I-Stem](https://inclusivestem.org
 If you use the benchmark, please cite it:
 
 ```bibtex
-@misc{istem2026accessibility,
+@misc{bhatnagar2026istem,
+  author       = {Bhatnagar, Nilay K.},
   title        = {I-Stem Accessibility Benchmark},
-  author       = {{I-Stem} and {Samora AI}},
+  organization = {I-Stem},
   year         = {2026},
   version      = {1.0},
   howpublished = {\url{https://github.com/I-Stem/istem-accessibility-benchmark}},
