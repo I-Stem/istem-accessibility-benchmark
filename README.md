@@ -4,7 +4,6 @@
 
 <p align="center">
   <a href="https://huggingface.co/datasets/nilay-samora/istem-accessibility-benchmark"><b>Dataset on Hugging Face</b></a>
-  &nbsp;·&nbsp; 100 tasks &nbsp;·&nbsp; 5 situations per task &nbsp;·&nbsp; scored by script
 </p>
 
 # I-Stem Accessibility Benchmark
