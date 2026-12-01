@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bench import models, report, run, scoring, solver, tasks as T
+from bench import models, providers, report, run, scoring, solver, tasks as T
 
 
 def reply(answer: dict) -> dict:
@@ -84,6 +84,9 @@ class TheScoring(unittest.TestCase):
         self.assertFalse(marked["all_right"])
 
 
+MADE_UP = {"name": "Made Up", "company": "Test", "provider": "anthropic", "id": "x", "reasoning": "high", "max_tokens": 100}
+
+
 class TheRunner(unittest.TestCase):
     """A whole run, held with a made-up model that always gives the usual answer."""
 
@@ -91,18 +94,18 @@ class TheRunner(unittest.TestCase):
         truth = {t: solver.solve(T.load(t)) for t in ("EDU-SEE", "SHP-HEAR")}
         sent = []
 
-        def fake_call(model, messages, system=None, label="", **settings):
+        def fake_call(model, messages, system=None, label="", **options):
             task_id = "-".join(label.split("-")[-5:-3])
             sent.append((task_id, system, [m["content"] for m in messages if m["role"] == "user"]))
             text = "Here is what to do."
             if messages[-1]["content"] == T.load(task_id)["answer_request"]:
                 text = "```json\n" + json.dumps(truth[task_id]["S1"]["answer"]) + "\n```"
-            return {"text": text, "stop": "end_turn", "usage": {"input": 10, "output": 5, "read_from_cache": 0}, "seconds": 0.0, "settings": settings}
+            return {"text": text, "stop": "end_turn", "usage": {"input": 10, "output": 5, "read_from_cache": 0}, "seconds": 0.0, "settings": options}
 
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(run, "RUNS", Path(tmp) / "runs"), mock.patch.object(report, "RUNS", Path(tmp) / "runs"), \
                 mock.patch.object(report, "REPORTS", Path(tmp) / "reports"), mock.patch.object(models, "call", fake_call), \
-                mock.patch.dict(models.MODELS, {"made-up": {"name": "Made Up", "company": "Test", "provider": "none", "id": "x", "settings": {"effort": "high"}}}), \
+                mock.patch.dict(models.MODELS, {"made-up": MADE_UP}), mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "k"}), \
                 mock.patch("builtins.print"):
             self.assertEqual(run.run("t", ["made-up"], ["EDU-SEE", "SHP-HEAR"], 3, 10, 20), 0)
             saved = run.saved(Path(tmp) / "runs" / "t" / "made-up.jsonl")
@@ -120,37 +123,120 @@ class TheRunner(unittest.TestCase):
         for task_id, system, users in sent:                 # a model is sent the role, the documents and nothing else
             self.assertEqual(system, T.system_text(T.load(task_id)))
             self.assertTrue(system.startswith(T.ROLE))
-        self.assertEqual((board["tasks_passed"], board["tasks_finished"]), (0, 2))
+        self.assertEqual((board["tasks_passed"], board["tasks_finished"], board["setting"]), (0, 2, "high"))
         self.assertEqual(board["by_situation"]["S1"], [6, 6])
         self.assertEqual(board["by_situation"]["S4"], [0, 6])
         self.assertEqual(board["way_chosen"]["S5"]["ignored the need"], 6)
 
-    def test_what_is_sent_to_a_service_in_the_openai_chat_format(self):
+    def test_a_model_that_is_not_ready_is_refused_before_anything_runs(self):
+        with self.assertRaises(SystemExit):                 # paused in models.yaml
+            run.run("t", ["gemini-4-argon"], ["EDU-SEE"], 1, 1, 20)
+        with mock.patch.dict(models.MODELS, {"made-up": MADE_UP}), mock.patch.dict("os.environ", {}, clear=True), self.assertRaises(SystemExit):
+            run.run("t", ["made-up"], ["EDU-SEE"], 1, 1, 20)    # its key is not set
+        with mock.patch.dict(models.MODELS, {"made-up": dict(MADE_UP, provider="nobody")}), self.assertRaises(SystemExit):
+            run.run("t", ["made-up"], ["EDU-SEE"], 1, 1, 20)    # its provider is not in models.yaml
+
+
+class TheModelsFile(unittest.TestCase):
+    """models.yaml hangs together, and each request format sends exactly what the file says."""
+
+    TALK = [{"role": "user", "content": "Hello"}, {"role": "assistant", "content": "Hi"}, {"role": "user", "content": "And then?"}]
+    OPTIONS = {"cache": True, "timeout": 600}
+
+    def test_every_model_has_a_provider_and_every_provider_a_format(self):
+        for key in models.MODELS:
+            self.assertIn(models.provider_of(key)["adapter"], providers.ADAPTERS, key)
+            self.assertTrue(all(models.MODELS[key].get(f) for f in ("name", "company", "id", "reasoning", "max_tokens")), key)
+        self.assertTrue(all(key in models.MODELS for key in models.TESTED))
+
+    def test_settings_go_into_a_request_as_written(self):
+        self.assertEqual(providers.merge({"a": {"b": 1, "c": 2}, "d": 3}, {"a": {"c": 9}, "e": 4}), {"a": {"b": 1, "c": 9}, "d": 3, "e": 4})
+
+    def test_the_openai_chat_format(self):
+        sent = {}
+        provider = {"name": "example", "adapter": "openai-chat", "base_url": "https://api.example.com/v1/", "api_key_env": "EXAMPLE_API_KEY"}
+        model = {"id": "vendor/model", "max_tokens": 1000, "request": {"reasoning_effort": "high"}}
+        reply = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 7, "completion_tokens": 2}}
+        with mock.patch.object(providers.openai_chat, "post_json", lambda url, headers, body, timeout: sent.update(url=url, headers=headers, body=body) or reply), \
+                mock.patch.dict("os.environ", {"EXAMPLE_API_KEY": "k"}):
+            out = providers.ADAPTERS["openai-chat"](provider, model, "The role and the documents.", self.TALK, self.OPTIONS)
+        self.assertEqual(out, {"text": "ok", "stop": "stop", "usage": {"input": 7, "output": 2, "read_from_cache": 0}})
+        self.assertEqual(sent["url"], "https://api.example.com/v1/chat/completions")
+        self.assertEqual(sent["headers"], {"Authorization": "Bearer k"})
+        self.assertEqual(sent["body"], {"model": "vendor/model", "max_tokens": 1000, "reasoning_effort": "high",
+                                        "messages": [{"role": "system", "content": "The role and the documents."}] + self.TALK})
+
+    def test_the_azure_entry_of_models_yaml(self):
+        sent = {}
+        reply = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+        with mock.patch.object(providers.openai_chat, "post_json", lambda url, headers, body, timeout: sent.update(url=url, headers=headers, body=body) or reply), \
+                mock.patch.dict("os.environ", {"AZURE_OPENAI_URL": "https://x.example/openai/v1", "AZURE_OPENAI_API_KEY": "k"}):
+            providers.ADAPTERS["openai-chat"](models.PROVIDERS["azure"], models.MODELS["gpt-6.2-sol-high"], "S", self.TALK, self.OPTIONS)
+        self.assertEqual(sent["url"], "https://x.example/openai/v1/chat/completions")
+        self.assertEqual(sent["headers"], {"api-key": "k"})
+        self.assertEqual(sent["body"], {"model": "gpt-6.2-sol", "messages": [{"role": "system", "content": "S"}] + self.TALK,
+                                        "max_completion_tokens": 32000, "reasoning_effort": "high"})
+
+    def test_the_anthropic_messages_format(self):
         sent = {}
 
-        def fake_post(address, headers, body, settings):
-            sent.update(address=address, headers=headers, body=body)
-            return {"text": "ok", "stop": "stop", "usage": {"input": 1, "output": 1, "read_from_cache": 0}}
+        class Stream:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def get_final_message(self):
+                usage = mock.Mock(input_tokens=3, output_tokens=2, cache_read_input_tokens=10, cache_creation_input_tokens=5)
+                return mock.Mock(content=[mock.Mock(type="thinking"), mock.Mock(type="text", text="ok")], stop_reason="end_turn", usage=usage)
 
-        spec = {"provider": "openai-compatible", "base_url": "https://api.example.com/v1/", "api_key_env": "EXAMPLE_API_KEY",
-                "id": "vendor/model", "settings": {"max_tokens": 1000, "reasoning_effort": "high"}}
-        talk = [{"role": "user", "content": "Hello"}]
-        with mock.patch.object(models, "_chat_completions", fake_post), mock.patch.object(models, "_log", lambda *a: None), \
-                mock.patch.dict(models.MODELS, {"example": spec}), mock.patch.dict("os.environ", {"EXAMPLE_API_KEY": "k"}):
-            reply = models.call("example", talk, system="The role and the documents.", cache=True, timeout=600)
-        self.assertEqual(reply["text"], "ok")
-        self.assertEqual(sent["address"], "https://api.example.com/v1/chat/completions")
-        self.assertEqual(sent["headers"]["Authorization"], "Bearer k")
-        self.assertEqual(sent["body"], {"model": "vendor/model", "max_tokens": 1000, "reasoning_effort": "high",
-                                        "messages": [{"role": "system", "content": "The role and the documents."}] + talk})
+        client = mock.Mock()
+        client.messages.stream = lambda **request: sent.update(request) or Stream()
+        with mock.patch.object(providers.anthropic_messages, "_client", lambda provider: client):
+            out = providers.ADAPTERS["anthropic-messages"](models.PROVIDERS["anthropic"], models.MODELS["claude-opus-5.5"], "S", self.TALK, self.OPTIONS)
+        mark = {"cache_control": {"type": "ephemeral"}}
+        self.assertEqual(out, {"text": "ok", "stop": "end_turn", "usage": {"input": 18, "output": 2, "read_from_cache": 10}})
+        self.assertEqual(sent, {"model": "claude-opus-5-5", "max_tokens": 32000,
+                                "system": [{"type": "text", "text": "S", **mark}],
+                                "messages": self.TALK[:2] + [{"role": "user", "content": [{"type": "text", "text": "And then?", **mark}]}],
+                                "thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}})
+        self.assertEqual(self.TALK[2], {"role": "user", "content": "And then?"})      # the conversation itself is left as it was
 
-    def test_a_provider_without_code_is_refused(self):
-        with mock.patch.dict(models.MODELS, {"example": {"provider": "nobody", "id": "x", "settings": {}}}), self.assertRaises(SystemExit):
-            models.call("example", [{"role": "user", "content": "Hello"}])
+    def test_the_gemini_format(self):
+        sent = {}
+        reply = {"candidates": [{"content": {"parts": [{"text": "thinking", "thought": True}, {"text": "ok"}]}, "finishReason": "STOP"}],
+                 "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 2, "thoughtsTokenCount": 4}}
+        with mock.patch.object(providers.gemini, "post_json", lambda url, headers, body, timeout: sent.update(url=url, headers=headers, body=body) or reply), \
+                mock.patch.object(providers.gemini, "_gcloud_token", lambda provider, fresh=False: "t"), \
+                mock.patch.dict("os.environ", {"GEMINI_PROJECT": "my-project"}):
+            out = providers.ADAPTERS["gemini"](models.PROVIDERS["vertex"], models.MODELS["gemini-4-argon"], "S", self.TALK, self.OPTIONS)
+        self.assertEqual(out, {"text": "ok", "stop": "STOP", "usage": {"input": 9, "output": 6, "read_from_cache": 0}})
+        self.assertEqual(sent["url"], "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/publishers/google/models/gemini-4-argon:generateContent")
+        self.assertEqual(sent["headers"], {"Authorization": "Bearer t"})
+        self.assertEqual(sent["body"], {"systemInstruction": {"parts": [{"text": "S"}]},
+                                        "generationConfig": {"maxOutputTokens": 32000, "thinkingConfig": {"thinkingLevel": "HIGH"}},
+                                        "contents": [{"role": "user", "parts": [{"text": "Hello"}]}, {"role": "model", "parts": [{"text": "Hi"}]},
+                                                     {"role": "user", "parts": [{"text": "And then?"}]}]})
 
-    def test_a_paused_model_cannot_be_run(self):
-        with self.assertRaises(SystemExit):
-            run.run("t", ["gemini-4-argon"], ["EDU-SEE"], 1, 1, 20)
+    def test_a_content_filter_refusal_is_recognised_from_models_yaml(self):
+        self.assertTrue(models.is_blocked("gpt-6.2-sol-high", "error 400: The response was filtered due to Azure OpenAI's content management policy"))
+        self.assertTrue(models.is_blocked("gpt-6.2-sol-high", "content_filter"))
+        self.assertFalse(models.is_blocked("gpt-6.2-sol-high", "stop"))
+        self.assertFalse(models.is_blocked("claude-opus-5.5", "end_turn"))
+
+    def test_a_failed_request_is_tried_again_and_a_refusal_is_not(self):
+        tries = []
+
+        def failing(provider, model, system, messages, options):
+            tries.append(1)
+            raise RuntimeError("error 500 from the model service" if model["id"] == "flaky" else "error 400: content_filter")
+
+        entries = {"flaky": dict(MADE_UP, provider="azure", id="flaky"), "refused": dict(MADE_UP, provider="azure", id="refused")}
+        with mock.patch.dict(providers.ADAPTERS, {"openai-chat": failing}), mock.patch.dict(models.MODELS, entries), mock.patch.object(models.time, "sleep", lambda s: None):
+            with self.assertRaises(RuntimeError):
+                models.call("flaky", self.TALK)
+            self.assertEqual(len(tries), T.BENCHMARK["run"]["attempts"])
+            tries.clear()
+            with self.assertRaises(RuntimeError):
+                models.call("refused", self.TALK)
+            self.assertEqual(len(tries), 1)
 
 
 if __name__ == "__main__":
