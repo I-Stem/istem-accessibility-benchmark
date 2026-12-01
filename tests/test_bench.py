@@ -292,10 +292,10 @@ class TheReadme(unittest.TestCase):
 
     def test_its_numbers_are_the_settings(self):
         run = T.BENCHMARK["run"]
-        self.assertEqual((run["repeats"], run["parallel"], run["stop_after"]), (3, 10, 20))     # "three runs", "ten at a time", "twenty in a row"
+        self.assertEqual((run["repeats"], run["parallel"], run["stop_after"]), (3, 10, 60))     # "three runs", "ten at a time", "sixty in a row"
         self.assertIn("three runs of each situation", self.README)
         self.assertIn("ten conversations at a time", self.README)
-        self.assertIn("twenty conversations in a row", self.README)
+        self.assertIn("sixty conversations in a row", self.README)
         self.assertIn(f"{len(T.load_all()) * 5 * run['repeats']:,} conversations for each model", self.README)
 
     def test_its_example_format_works_as_written(self):

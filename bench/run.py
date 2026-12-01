@@ -74,8 +74,9 @@ def run_model(name: str, model: str, task_ids: list[str], repeats: int, parallel
     replies, status_file, errors = folder / f"{model}.jsonl", folder / f"{model}.status.json", folder / f"{model}.errors.log"
     earlier = saved(replies)
     done = {(r["task"], r["situation"], r["repeat"]) for r in earlier}
-    # one task after another, so that the documents sent once are read from the cache by the conversations that follow
-    jobs = [(t, s, r) for t in task_ids for r in range(1, repeats + 1) for s in T.SITUATIONS if (t, s, r) not in done]
+    # every task at once: the first round holds one conversation of each task, which also puts each task's
+    # documents in the cache for the conversations of that task that follow
+    jobs = [(t, s, r) for r in range(1, repeats + 1) for s in T.SITUATIONS for t in task_ids if (t, s, r) not in done]
     status = {"model": model, "state": "running", "total": len(task_ids) * repeats * 5, "done": len(done), "failed": 0,
               "blocked": sum(bool(r.get("blocked")) for r in earlier), "failed_in_a_row": 0,
               "input_tokens": sum(r["usage"]["input"] for r in earlier), "read_from_cache": sum(r["usage"]["read_from_cache"] for r in earlier),

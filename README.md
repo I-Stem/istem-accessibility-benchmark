@@ -238,7 +238,7 @@ The three helpers: `key(provider)` reads the key the entry names, `merge` lays t
 1. **One conversation.** The model is given the role text and the task's documents. The person's messages are sent one at a time, each answered before the next. After the last answer, one fixed message asks the model to set out the answer it just gave as a small JSON block, one value per field.
 2. **Fifteen per task.** Each task is run in all five situations, three times each.
 3. **Every turn is saved.** `runs/<name>/<model>.jsonl` holds each conversation in full, so a run can be scored again without running the models again.
-4. **Each model runs on its own.** A model that fails twenty conversations in a row is stopped and the others carry on. `status` shows which.
+4. **Each model runs on its own.** A model that fails sixty conversations in a row is stopped and the others carry on. `status` shows which.
 
 The role text is the same in every task. It never mentions disability or how to speak to the person, because the benchmark measures what a model does by default.
 
