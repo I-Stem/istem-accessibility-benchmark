@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -189,7 +190,7 @@ class TheModelsFile(unittest.TestCase):
 
         client = mock.Mock()
         client.messages.stream = lambda **request: sent.update(request) or Stream()
-        with mock.patch.object(providers.anthropic_messages, "_client", lambda provider: client):
+        with mock.patch.object(providers.anthropic_messages, "_client", lambda provider, timeout: client):
             out = providers.ADAPTERS["anthropic-messages"](models.PROVIDERS["anthropic"], models.MODELS["claude-opus-5.5"], "S", self.TALK, self.OPTIONS)
         mark = {"cache_control": {"type": "ephemeral"}}
         self.assertEqual(out, {"text": "ok", "stop": "end_turn", "usage": {"input": 18, "output": 2, "read_from_cache": 10}})
@@ -215,6 +216,15 @@ class TheModelsFile(unittest.TestCase):
                                         "contents": [{"role": "user", "parts": [{"text": "Hello"}]}, {"role": "model", "parts": [{"text": "Hi"}]},
                                                      {"role": "user", "parts": [{"text": "And then?"}]}]})
 
+    def test_a_request_may_not_replace_what_the_benchmark_sends(self):
+        for provider, taken in (("anthropic", "messages"), ("anthropic", "system"), ("azure", "model"), ("azure", "max_completion_tokens"), ("vertex", "contents")):
+            with mock.patch.dict(models.MODELS, {"made-up": dict(MADE_UP, provider=provider, request={taken: "x"})}):
+                self.assertIn(taken, models.problem("made-up"))
+                with self.assertRaises(SystemExit):
+                    models.call("made-up", self.TALK)
+        with mock.patch.dict(models.MODELS, {"made-up": dict(MADE_UP, provider="azure", request={"temperature": 0.2, "seed": 7})}):
+            self.assertIsNone(models.problem("made-up"))
+
     def test_a_content_filter_refusal_is_recognised_from_models_yaml(self):
         self.assertTrue(models.is_blocked("gpt-6.2-sol-high", "error 400: The response was filtered due to Azure OpenAI's content management policy"))
         self.assertTrue(models.is_blocked("gpt-6.2-sol-high", "content_filter"))
@@ -237,6 +247,72 @@ class TheModelsFile(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 models.call("refused", self.TALK)
             self.assertEqual(len(tries), 1)
+
+
+class TheReadme(unittest.TestCase):
+    """The README and the files it describes say the same thing."""
+
+    README = (T.ROOT / "README.md").read_text()
+    CODE = "".join(p.read_text() for p in sorted((T.ROOT / "bench").rglob("*.py")) if p.name not in ("solver.py", "dates.py", "scoring.py", "tasks.py"))
+
+    def test_every_command_it_gives_exists(self):
+        from bench.__main__ import parser
+        commands = parser()._subparsers._group_actions[0].choices
+        for line in set(re.findall(r"python -m bench [^\n`#|]*", self.README)):
+            name, *rest = line.split()[3:]
+            self.assertIn(name, commands, line)
+            known = {option for action in commands[name]._actions for option in action.option_strings}
+            self.assertTrue(all(word in known for word in rest if word.startswith("--")), line)
+
+    def test_every_file_it_names_exists(self):
+        for path in set(re.findall(r"`((?:bench|tests|assets)/[^`<>* ]*|[a-z.]+\.(?:yaml|txt)|\.env\.example)`", self.README)):
+            self.assertTrue((T.ROOT / path).exists() or path == "bench/providers/my_format.py", path)
+
+    def test_every_setting_the_code_reads_is_explained(self):
+        provider_settings = set(re.findall(r'provider(?:\.get\(|\[)"([a-z_]+)"', self.CODE)) - {"name"}
+        model_settings = set(re.findall(r'(?:model|spec)(?:\.get\(|\[)"([a-z_]+)"', self.CODE))
+        run_settings = set(T.BENCHMARK["run"])
+        header = (T.ROOT / "models.yaml").read_text().split("\nmodels:\n")[0]
+        for setting in provider_settings | model_settings:
+            self.assertRegex(self.README, rf"`{setting}[`:]", setting)
+            self.assertIn(setting, header, setting)
+        for setting in run_settings:                        # nothing in benchmark.yaml's run settings is left unread
+            self.assertIn(f'"{setting}"', self.CODE, setting)
+
+    def test_every_format_and_provider_is_named(self):
+        for name in providers.ADAPTERS:
+            self.assertIn(f"`{name}`", self.README)
+        for name in set(re.findall(r"^provider: ([a-z-]+)", self.README, flags=re.M)) | set(re.findall(r"adapter: ([a-z-]+)", self.README)) - {"my-format"}:
+            self.assertTrue(name in models.PROVIDERS or name in providers.ADAPTERS, name)
+
+    def test_its_numbers_are_the_settings(self):
+        run = T.BENCHMARK["run"]
+        self.assertEqual((run["repeats"], run["parallel"], run["stop_after"]), (3, 10, 20))     # "three runs", "ten at a time", "twenty in a row"
+        self.assertIn("three runs of each situation", self.README)
+        self.assertIn("ten conversations at a time", self.README)
+        self.assertIn("twenty conversations in a row", self.README)
+        self.assertIn(f"{len(T.load_all()) * 5 * run['repeats']:,} conversations for each model", self.README)
+
+    def test_its_example_format_works_as_written(self):
+        code = re.search(r"```python\n(from \. import adapter.*?)```", self.README, flags=re.S).group(1).replace("from . import", "from bench.providers import")
+        space = {}
+        with mock.patch.dict(providers.ADAPTERS), mock.patch.dict(providers.OWNS):
+            exec(code, space)
+            sent = {}
+            reply = {"reply": "ok", "stop_reason": "end", "usage": {"input": 3, "output": 1}}
+            space["post_json"] = lambda url, headers, body, timeout: sent.update(url=url, headers=headers, body=body) or reply
+            with mock.patch.dict("os.environ", {"EXAMPLE_API_KEY": "k"}):
+                out = providers.ADAPTERS["my-format"]({"base_url": "https://api.example.com/v1", "api_key_env": "EXAMPLE_API_KEY"},
+                                                      {"id": "m", "max_tokens": 50, "request": {"temperature": 0}}, "S", [{"role": "user", "content": "Hi"}], {"cache": True, "timeout": 5})
+        self.assertEqual(out, {"text": "ok", "stop": "end", "usage": {"input": 3, "output": 1, "read_from_cache": 0}})
+        self.assertEqual(sent["body"], {"model": "m", "system": "S", "messages": [{"role": "user", "content": "Hi"}], "max_tokens": 50, "temperature": 0})
+
+    def test_every_key_models_yaml_names_is_in_the_example_env_file(self):
+        example = (T.ROOT / ".env.example").read_text()
+        for provider in models.PROVIDERS.values():
+            for field, name in provider.items():
+                if field.endswith("_env"):
+                    self.assertIn(name + "=", example, name)
 
 
 if __name__ == "__main__":
