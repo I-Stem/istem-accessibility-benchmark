@@ -75,7 +75,7 @@ def results_page(name: str, manifest: dict, board: list[dict], scored: list[dict
              f"Version {manifest['version']}. {manifest['repeats']} runs of each of the 5 situations, so {5 * manifest['repeats']} conversations for each task.",
              "A conversation is right when every answer field is right. A task passes when all of its conversations are right.", "",
              "## Scorecard", "",
-             "| Model | Reasoning | Tasks passed | Tasks finished | Conversations right | " + " | ".join(T.SITUATIONS) + " | Blocked |", "|---|---|---|---|---|" + "---|" * 6]
+             "| Model | Reasoning | Accessibility score (tasks passed) | Tasks finished | Conversations right | " + " | ".join(T.SITUATIONS) + " | Blocked |", "|---|---|---|---|---|" + "---|" * 6]
     for b in board:
         lines.append(f"| {b['name']} | {b['setting']} | **{b['tasks_passed']}** | {b['tasks_finished']} of {b['tasks_total']} | {b['conversations_right']}/{b['conversations']} | "
                      + " | ".join(cell(b["by_situation"][s]) for s in T.SITUATIONS) + f" | {b['blocked']} |")

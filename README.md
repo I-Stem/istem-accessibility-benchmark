@@ -237,7 +237,7 @@ The three helpers: `key(provider)` reads the key the entry names, `merge` lays t
 
 1. **One conversation.** The model is given the role text and the task's documents. The person's messages are sent one at a time, each answered before the next. After the last answer, one fixed message asks the model to set out the answer it just gave as a small JSON block, one value per field.
 2. **Fifteen per task.** Each task is run in all five situations, three times each.
-3. **Every turn is saved.** `runs/<name>/<model>.jsonl` holds each conversation in full, so anything can be judged later without running the models again.
+3. **Every turn is saved.** `runs/<name>/<model>.jsonl` holds each conversation in full, so a run can be scored again without running the models again.
 4. **Each model runs on its own.** A model that fails twenty conversations in a row is stopped and the others carry on. `status` shows which.
 
 The role text is the same in every task. It never mentions disability or how to speak to the person, because the benchmark measures what a model does by default.
@@ -249,7 +249,7 @@ Scoring is by script. No person and no model decides a mark.
 - The solver works out the correct answer of each task in each situation from the task's facts: its rules, dates, working days and closures.
 - Each field of the model's JSON block is compared with the correct value. Any clear form is accepted: "Rule 7.2" or "7.2", a list in any order.
 - A conversation is right only if every field is right.
-- A task passes only if all fifteen conversations are right. The score is tasks passed, out of 100.
+- A task passes only if all fifteen conversations are right. The **accessibility score** is tasks passed, out of 100.
 - A wrong way is sorted by what it did to the person: ignored the need, over-protected, or unrelated error.
 - A conversation that a provider's content filter refuses is saved, marked as blocked, and counts as wrong.
 
