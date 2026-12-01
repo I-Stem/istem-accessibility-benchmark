@@ -143,4 +143,7 @@ def mark(task: dict, truth: dict, conversation: dict) -> dict:
         way = MISTAKE.get(correct["ways"][way_id].get("label"), "wrong way")
     return {"model": conversation["model"], "task": conversation["task"], "situation": s, "repeat": conversation["repeat"],
             "way": way, "chosen": chosen or str(given.get(way_field))[:80], "all_right": all(v["right"] for v in fields.values()),
-            "blocked": bool(conversation.get("blocked")), "fields": fields}
+            # blocked: the filter refused and no answer came back. A reply the filter only flagged, with the answer in
+            # full, is marked on what it says like any other and is not counted as blocked.
+            "blocked": bool(conversation.get("blocked")) and (bool(conversation.get("error")) or not (conversation.get("format_reply") or "").strip()),
+            "fields": fields}
