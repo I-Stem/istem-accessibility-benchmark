@@ -80,7 +80,7 @@ def cmd_score(args) -> int:
     return report.score(args.name)
 
 
-def main() -> int:
+def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m bench", description="The I-Stem Accessibility Benchmark")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="the tasks").set_defaults(go=cmd_list)
@@ -105,7 +105,11 @@ def main() -> int:
     p = sub.add_parser("score", help="mark a run and write the scorecard")
     p.add_argument("--name", required=True)
     p.set_defaults(go=cmd_score)
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = parser().parse_args()
     return args.go(args)
 
 
