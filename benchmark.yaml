@@ -46,6 +46,10 @@ situations:
 # A full run. A conversation is right when every answer field is right.
 # A task passes when all of its conversations are right. The score is tasks passed, out of 100.
 run:
-  repeats: 3          # runs of each situation: 5 x 3 = 15 conversations per task
-  parallel: 10        # conversations held at the same time, for each model
-  stop_after: 20      # a model is stopped after this many failed conversations in a row
+  repeats: 3                    # runs of each situation: 5 x 3 = 15 conversations per task
+  parallel: 10                  # conversations held at the same time, for each model
+  stop_after: 20                # a model is stopped after this many failed conversations in a row
+  prompt_cache: true            # let a provider read text it was already sent from its cache (cost only, not the reply)
+  timeout_seconds: 600          # how long to wait for one reply
+  attempts: 3                   # how many times one request is tried before the conversation counts as failed
+  seconds_between_attempts: 5   # the wait before the second try; it grows with each try

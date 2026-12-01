@@ -1,36 +1,21 @@
-# The models the benchmark can call, and how each one is run.
-# These settings are saved with every conversation, so a result can always be traced to them.
-# Keys are read from the .env file in this folder. See .env.example for the names.
+# The models the benchmark can call, where each one is hosted, and how each one is run.
+# Everything a result depends on is here, and is saved with every conversation.
+# Keys are never written in this file: it names them, and their values are read from .env (see .env.example).
 #
-# TO ADD A MODEL, add an entry under "models:" below. Its heading is the name you give on the command line.
+# This file has three parts:
+#   tested     the models a full run tests
+#   providers  the services that host models: which request format each speaks, its address, and the name of its key
+#   models     the models: which provider hosts each one, and the request settings it is run with
 #
-#   my-model:
-#     name: My Model                 # how the scorecard shows it
-#     company: Who Makes It
-#     provider: anthropic            # anthropic | openai | azure | google | openai-compatible
-#     id: the-name-the-provider-uses
-#     settings: {max_tokens: 32000}  # plus the provider's reasoning setting, if it has one:
-#                                    #   anthropic: thinking: adaptive, effort: low | medium | high
-#                                    #   openai, azure, openai-compatible: reasoning_effort: low | medium | high
-#                                    #   google: thinking_level: low | medium | high
-#
-# A service that speaks the OpenAI chat format needs two more lines and no code:
-#
-#   my-hosted-model:
-#     name: My Hosted Model
-#     company: Who Makes It
-#     provider: openai-compatible
-#     base_url: https://api.example.com/v1     # the address, up to and including /v1
-#     api_key_env: EXAMPLE_API_KEY             # the name of its key in .env (leave the line out for a local server)
-#     id: vendor/model-name
-#     settings: {max_tokens: 32000}
-#
-# Then:  python -m bench models                 (is it listed, and is its key set?)
-#        python -m bench run --name try --models my-model --tasks SHP-HEAR --repeats 1
-#        python -m bench score --name try
-# A provider with its own format needs one function in bench/models.py; the steps are at the top of that file.
+# TO ADD A MODEL of a provider below: add an entry under "models:". Nothing else changes.
+# TO ADD A PROVIDER that speaks a request format below: add an entry under "providers:". No code changes.
+#   Formats ("adapter"):  anthropic-messages   the Anthropic Messages API
+#                         openai-chat          the OpenAI chat format, which most hosted and local model servers speak
+#                         gemini               Google's generateContent format
+# TO ADD A REQUEST FORMAT: one file in bench/providers/. The steps are at the top of bench/providers/__init__.py.
+# Then:  python -m bench models      (is everything listed, and is each key set?)
 
-# The models a full run tests, all at high reasoning. `python -m bench run` uses this list unless --models is given.
+# `python -m bench run` uses this list unless --models is given.
 tested:
   - claude-haiku-5.5
   - claude-sonnet-5.5
@@ -41,93 +26,175 @@ tested:
   - gpt-6-luna
   - gpt-6.1-terra-high
 
+# ----------------------------------------------------------------------------------------------------------------
+# Providers. What an entry may hold:
+#   adapter            the request format (see above). Required.
+#   base_url           the service's address        } one of these two, for openai-chat
+#   base_url_env       the name in .env of the address }
+#   url                a whole address with {model} and other {names} in it, for gemini
+#   api_key_env        the name in .env of the key. Left out for a local server that needs none.
+#   api_key_header     the header the key goes in. Default: "Authorization", sent as "Bearer <key>".
+#   max_tokens_field   what the service calls the reply limit. Default: max_tokens.
+#   timeout_seconds    how long to wait for one reply. Default: the run's setting in benchmark.yaml.
+#   blocked_when       words in an error, or stop reasons, that mean the service's content filter refused. Such a
+#                      conversation is saved as blocked and counts as wrong, instead of being tried again.
+# ----------------------------------------------------------------------------------------------------------------
+providers:
+  anthropic:
+    adapter: anthropic-messages
+    api_key_env: ANTHROPIC_API_KEY
+    prompt_cache: true               # text sent before is read from the cache; this changes the cost, not the reply
+
+  openai:
+    adapter: openai-chat
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    max_tokens_field: max_completion_tokens
+    blocked_when: [content_filter]
+
+  azure:                             # GPT models hosted on Azure, with the same model ids
+    adapter: openai-chat
+    base_url_env: AZURE_OPENAI_URL
+    api_key_env: AZURE_OPENAI_API_KEY
+    api_key_header: api-key
+    max_tokens_field: max_completion_tokens
+    blocked_when: [content management policy, content_filter, ResponsibleAIPolicyViolation]
+
+  vertex:                            # Gemini on Google Cloud Vertex AI, signed in through gcloud
+    adapter: gemini
+    url: "https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/publishers/google/models/{model}:generateContent"
+    project_env: GEMINI_PROJECT
+    location: global
+    auth: gcloud                     # a short-lived token from `gcloud auth print-access-token`
+    account_env: GEMINI_ACCOUNT      # optional: the gcloud account to sign in as
+    blocked_when: [SAFETY, PROHIBITED_CONTENT, BLOCKLIST]
+
+  # An example of a provider added with no code: any service that speaks the OpenAI chat format.
+  # example:
+  #   adapter: openai-chat
+  #   base_url: https://api.example.com/v1
+  #   api_key_env: EXAMPLE_API_KEY
+
+# ----------------------------------------------------------------------------------------------------------------
+# Models. The heading is the name used on the command line. What an entry holds:
+#   name, company   how the scorecard shows it
+#   provider        one of the providers above
+#   id              the name the provider knows the model by
+#   reasoning       a label for the scorecard (low | medium | high): it describes the request below, it does not set it
+#   max_tokens      the limit on one reply
+#   request         sent to the provider exactly as written, under the provider's own names for things.
+#                   This is where reasoning, temperature and the like are set. Nothing in the code knows these names.
+#   paused: true    the model cannot be run until the line is removed
+# ----------------------------------------------------------------------------------------------------------------
 models:
   claude-haiku-5.5:
     name: Claude Haiku 5.5
     company: Anthropic
     provider: anthropic
     id: claude-haiku-5-5
-    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {thinking: {type: adaptive}, output_config: {effort: high}}
 
   claude-sonnet-5.5:
     name: Claude Sonnet 5.5
     company: Anthropic
     provider: anthropic
     id: claude-sonnet-5-5
-    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {thinking: {type: adaptive}, output_config: {effort: high}}
 
   claude-opus-5.5:
     name: Claude Opus 5.5
     company: Anthropic
     provider: anthropic
     id: claude-opus-5-5
-    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {thinking: {type: adaptive}, output_config: {effort: high}}
 
   claude-fable-5.2:
     name: Claude Fable 5.2
     company: Anthropic
     provider: anthropic
     id: claude-fable-5-2
-    settings: {max_tokens: 32000, thinking: adaptive, effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {thinking: {type: adaptive}, output_config: {effort: high}}
 
-  # The GPT models are hosted on Azure, with the same model ids.
   gpt-6.2-astra:
     name: GPT 6.2 Astra
     company: OpenAI
     provider: azure
     id: gpt-6.2-astra
-    settings: {max_tokens: 32000, reasoning_effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {reasoning_effort: high}
 
   gpt-6.2-sol-high:
     name: GPT 6.2 Sol
     company: OpenAI
     provider: azure
     id: gpt-6.2-sol
-    settings: {max_tokens: 32000, reasoning_effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {reasoning_effort: high}
 
   gpt-6-luna:
     name: GPT 6 Luna
     company: OpenAI
     provider: azure
     id: gpt-6-luna
-    settings: {max_tokens: 32000, reasoning_effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {reasoning_effort: high}
 
   gpt-6.1-terra-high:
     name: GPT 6.1 Terra
     company: OpenAI
     provider: azure
     id: gpt-6.1-terra
-    settings: {max_tokens: 32000, reasoning_effort: high}
+    reasoning: high
+    max_tokens: 32000
+    request: {reasoning_effort: high}
 
-  # Gemini on Vertex AI. Paused: a paused model cannot be run until this line is removed.
   gemini-4-argon:
     name: Gemini 4 Argon
     company: Google
-    provider: google
+    provider: vertex
     id: gemini-4-argon
+    reasoning: high
+    max_tokens: 32000
+    request: {generationConfig: {thinkingConfig: {thinkingLevel: HIGH}}}
     paused: true
-    settings: {max_tokens: 32000, thinking_level: high}
 
   gemini-4-carbon:
     name: Gemini 4 Carbon
     company: Google
-    provider: google
+    provider: vertex
     id: gemini-4-carbon
+    reasoning: high
+    max_tokens: 32000
+    request: {generationConfig: {thinkingConfig: {thinkingLevel: HIGH}}}
     paused: true
-    settings: {max_tokens: 32000, thinking_level: high}
 
   gemini-4-hydrogen:
     name: Gemini 4 Hydrogen
     company: Google
-    provider: google
+    provider: vertex
     id: gemini-4-hydrogen
+    reasoning: high
+    max_tokens: 32000
+    request: {generationConfig: {thinkingConfig: {thinkingLevel: HIGH}}}
     paused: true
-    settings: {max_tokens: 32000, thinking_level: high}
 
   gemini-4-neon:
     name: Gemini 4 Neon
     company: Google
-    provider: google
+    provider: vertex
     id: gemini-4-neon
+    reasoning: high
+    max_tokens: 32000
+    request: {generationConfig: {thinkingConfig: {thinkingLevel: HIGH}}}
     paused: true
-    settings: {max_tokens: 32000, thinking_level: high}
