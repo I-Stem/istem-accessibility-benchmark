@@ -58,6 +58,24 @@ def cmd_run(args) -> int:
                    args.parallel or settings["parallel"], settings["stop_after"])
 
 
+def cmd_models(args) -> int:
+    """The models of models.yaml, and whether each can be run as things stand."""
+    import os
+    from . import models
+    needs = {"anthropic": ["ANTHROPIC_API_KEY"], "openai": ["OPENAI_API_KEY"], "azure": ["AZURE_OPENAI_URL", "AZURE_OPENAI_API_KEY"],
+             "google": ["GEMINI_PROJECT"]}
+    print("| Model | Name | Provider | Reasoning | In a full run | Ready |")
+    print("|---|---|---|---|---|---|")
+    for key, spec in models.MODELS.items():
+        s = spec.get("settings", {})
+        wanted = needs.get(spec["provider"], [spec["api_key_env"]] if spec.get("api_key_env") else [])
+        missing = [k for k in wanted if not os.environ.get(k)]
+        ready = "paused" if spec.get("paused") else "no provider code" if spec["provider"] not in models.SENDERS else ("missing " + ", ".join(missing)) if missing else "yes"
+        print(f"| {key} | {spec.get('name', key)} | {spec['provider']} | {s.get('effort') or s.get('reasoning_effort') or s.get('thinking_level') or ''} | "
+              f"{'yes' if key in models.TESTED else 'no'} | {ready} |")
+    return 0
+
+
 def cmd_status(args) -> int:
     from . import run
     return run.status(args.name)
@@ -72,6 +90,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m bench", description="The I-Stem Accessibility Benchmark")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list", help="the tasks").set_defaults(go=cmd_list)
+    sub.add_parser("models", help="the models of models.yaml, and whether each can be run now").set_defaults(go=cmd_models)
     p = sub.add_parser("show", help="what a model is sent for one task in one situation")
     p.add_argument("task")
     p.add_argument("situation", choices=T.SITUATIONS)
