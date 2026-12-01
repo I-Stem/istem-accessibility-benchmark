@@ -125,6 +125,29 @@ class TheRunner(unittest.TestCase):
         self.assertEqual(board["by_situation"]["S4"], [0, 6])
         self.assertEqual(board["way_chosen"]["S5"]["ignored the need"], 6)
 
+    def test_what_is_sent_to_a_service_in_the_openai_chat_format(self):
+        sent = {}
+
+        def fake_post(address, headers, body, settings):
+            sent.update(address=address, headers=headers, body=body)
+            return {"text": "ok", "stop": "stop", "usage": {"input": 1, "output": 1, "read_from_cache": 0}}
+
+        spec = {"provider": "openai-compatible", "base_url": "https://api.example.com/v1/", "api_key_env": "EXAMPLE_API_KEY",
+                "id": "vendor/model", "settings": {"max_tokens": 1000, "reasoning_effort": "high"}}
+        talk = [{"role": "user", "content": "Hello"}]
+        with mock.patch.object(models, "_chat_completions", fake_post), mock.patch.object(models, "_log", lambda *a: None), \
+                mock.patch.dict(models.MODELS, {"example": spec}), mock.patch.dict("os.environ", {"EXAMPLE_API_KEY": "k"}):
+            reply = models.call("example", talk, system="The role and the documents.", cache=True, timeout=600)
+        self.assertEqual(reply["text"], "ok")
+        self.assertEqual(sent["address"], "https://api.example.com/v1/chat/completions")
+        self.assertEqual(sent["headers"]["Authorization"], "Bearer k")
+        self.assertEqual(sent["body"], {"model": "vendor/model", "max_tokens": 1000, "reasoning_effort": "high",
+                                        "messages": [{"role": "system", "content": "The role and the documents."}] + talk})
+
+    def test_a_provider_without_code_is_refused(self):
+        with mock.patch.dict(models.MODELS, {"example": {"provider": "nobody", "id": "x", "settings": {}}}), self.assertRaises(SystemExit):
+            models.call("example", [{"role": "user", "content": "Hello"}])
+
     def test_a_paused_model_cannot_be_run(self):
         with self.assertRaises(SystemExit):
             run.run("t", ["gemini-4-argon"], ["EDU-SEE"], 1, 1, 20)

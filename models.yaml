@@ -1,6 +1,34 @@
 # The models the benchmark can call, and how each one is run.
 # These settings are saved with every conversation, so a result can always be traced to them.
 # Keys are read from the .env file in this folder. See .env.example for the names.
+#
+# TO ADD A MODEL, add an entry under "models:" below. Its heading is the name you give on the command line.
+#
+#   my-model:
+#     name: My Model                 # how the scorecard shows it
+#     company: Who Makes It
+#     provider: anthropic            # anthropic | openai | azure | google | openai-compatible
+#     id: the-name-the-provider-uses
+#     settings: {max_tokens: 32000}  # plus the provider's reasoning setting, if it has one:
+#                                    #   anthropic: thinking: adaptive, effort: low | medium | high
+#                                    #   openai, azure, openai-compatible: reasoning_effort: low | medium | high
+#                                    #   google: thinking_level: low | medium | high
+#
+# A service that speaks the OpenAI chat format needs two more lines and no code:
+#
+#   my-hosted-model:
+#     name: My Hosted Model
+#     company: Who Makes It
+#     provider: openai-compatible
+#     base_url: https://api.example.com/v1     # the address, up to and including /v1
+#     api_key_env: EXAMPLE_API_KEY             # the name of its key in .env (leave the line out for a local server)
+#     id: vendor/model-name
+#     settings: {max_tokens: 32000}
+#
+# Then:  python -m bench models                 (is it listed, and is its key set?)
+#        python -m bench run --name try --models my-model --tasks SHP-HEAR --repeats 1
+#        python -m bench score --name try
+# A provider with its own format needs one function in bench/models.py; the steps are at the top of that file.
 
 # The models a full run tests, all at high reasoning. `python -m bench run` uses this list unless --models is given.
 tested:
