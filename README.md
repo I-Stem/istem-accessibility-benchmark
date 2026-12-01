@@ -288,6 +288,8 @@ Scoring is by script. No person and no model decides a mark.
 
 **The tasks are frozen.** They were frozen on 1 December 2026, before any tested model was run on them, and they are not changed in response to how models score. Each task carries two hashes: one of everything a model is sent, one of its correct answers. `python -m bench check` recomputes both for all 100 tasks.
 
+**One change since the freeze (2 December 2026).** In `WRK-MEM` and `LEI-ENR`, one sentence from the person was refused by Azure OpenAI's content filter as self-harm, so GPT models served through Azure could not answer those tasks. The sentence was reworded with the same meaning, and both tasks were run again for every model. The documents, statements and correct answers are unchanged. The dataset card lists both sentences before and after.
+
 ## Tests
 
 ```bash
