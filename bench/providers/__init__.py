@@ -12,9 +12,11 @@ TO ADD A REQUEST FORMAT
 
            from . import adapter, key, merge, post_json
 
-           @adapter("my-format")
+           @adapter("my-format", owns=("model", "system", "messages", "max_tokens"))
            def send(provider, model, system, messages, options):
                ...
+
+       owns       the parts of the request this format fills in itself; models.yaml may not set them under `request`
 
        provider   the provider's entry in models.yaml (address, name of the key, anything else written there)
        model      the model's entry in models.yaml: model["id"], model["max_tokens"], model["request"]
@@ -38,13 +40,17 @@ import os
 import urllib.error
 import urllib.request
 
-ADAPTERS: dict = {}
+ADAPTERS: dict = {}      # name -> the function that sends a request in that format
+OWNS: dict = {}          # name -> the parts of a request the format fills in itself
 
 
-def adapter(name: str):
-    """Register a request format under the name models.yaml uses for it."""
+def adapter(name: str, owns: tuple = ()):
+    """Register a request format under the name models.yaml uses for it. `owns` names the parts of a request the
+    format fills in itself (the model, the conversation): a model's `request` in models.yaml may not set them, so
+    that every model is sent the same words."""
     def register(send):
         ADAPTERS[name] = send
+        OWNS[name] = tuple(owns)
         return send
     return register
 

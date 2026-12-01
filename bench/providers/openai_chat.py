@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import adapter, key, merge, post_json
 
 
-@adapter("openai-chat")
+@adapter("openai-chat", owns=("model", "messages"))
 def send(provider: dict, model: dict, system: str | None, messages: list[dict], options: dict) -> dict:
     body = {"model": model["id"], "messages": ([{"role": "system", "content": system}] if system else []) + messages,
             provider.get("max_tokens_field", "max_tokens"): model.get("max_tokens", 8000)}

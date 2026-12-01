@@ -20,7 +20,7 @@ import time
 
 import yaml
 
-from .providers import ADAPTERS
+from .providers import ADAPTERS, OWNS
 from .tasks import BENCHMARK, ROOT, load_env
 
 load_env()
@@ -32,15 +32,30 @@ USAGE_LOG = ROOT / "runs" / "usage-log.csv"
 _log_lock = threading.Lock()
 
 
-def provider_of(model: str) -> dict:
-    """The provider's entry for a model, with a plain message if models.yaml does not hang together."""
-    name = MODELS[model].get("provider")
+def problem(model: str) -> str | None:
+    """What is wrong with a model's entry in models.yaml, in plain words. None if nothing is."""
+    spec = MODELS[model]
+    name = spec.get("provider")
     if name not in PROVIDERS:
-        raise SystemExit(f"{model}: models.yaml gives the provider '{name}', which is not under providers. There: {', '.join(PROVIDERS)}")
-    if PROVIDERS[name].get("adapter") not in ADAPTERS:
-        raise SystemExit(f"provider {name}: models.yaml gives the adapter '{PROVIDERS[name].get('adapter')}', which bench/providers/ "
-                         f"does not have. There: {', '.join(ADAPTERS)}")
-    return PROVIDERS[name]
+        return f"models.yaml gives the provider '{name}', which is not under providers (there: {', '.join(PROVIDERS)})"
+    format_name = PROVIDERS[name].get("adapter")
+    if format_name not in ADAPTERS:
+        return f"provider '{name}' gives the adapter '{format_name}', which bench/providers/ does not have (there: {', '.join(ADAPTERS)})"
+    missing = [field for field in ("id", "max_tokens") if not spec.get(field)]
+    if missing:
+        return f"models.yaml gives no {' and no '.join(missing)}"
+    taken = [k for k in (spec.get("request") or {}) if k in OWNS[format_name] or k == PROVIDERS[name].get("max_tokens_field")]
+    if taken:
+        return f"its request sets {', '.join(taken)}, which the benchmark fills in itself so that every model is sent the same words"
+    return None
+
+
+def provider_of(model: str) -> dict:
+    """The provider's entry for a model. Stops, with the reason, if the model's entry in models.yaml is not sound."""
+    wrong = problem(model)
+    if wrong:
+        raise SystemExit(f"{model}: {wrong}")
+    return PROVIDERS[MODELS[model]["provider"]]
 
 
 def settings_of(model: str) -> dict:
@@ -52,13 +67,11 @@ def settings_of(model: str) -> dict:
 def ready(model: str) -> str:
     """ "yes" if the model can be run as things stand, or what is in the way."""
     spec = MODELS[model]
+    if problem(model):
+        return "no: " + problem(model)
     if spec.get("paused"):
         return "paused"
-    provider = PROVIDERS.get(spec.get("provider"))
-    if provider is None:
-        return f"no provider '{spec.get('provider')}'"
-    if provider.get("adapter") not in ADAPTERS:
-        return f"no adapter '{provider.get('adapter')}'"
+    provider = PROVIDERS[spec["provider"]]
     optional = {"account_env"}                              # names a provider may give without their being needed
     missing = [name for field, name in provider.items() if field.endswith("_env") and field not in optional and not os.environ.get(name)]
     return "missing " + ", ".join(missing) if missing else "yes"

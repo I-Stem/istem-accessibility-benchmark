@@ -38,7 +38,7 @@ def _address(provider: dict, model: dict) -> str:
     return provider["url"].format(model=model["id"], **names)
 
 
-@adapter("gemini")
+@adapter("gemini", owns=("contents", "systemInstruction"))
 def send(provider: dict, model: dict, system: str | None, messages: list[dict], options: dict) -> dict:
     body = {"contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages],
             "generationConfig": {"maxOutputTokens": model.get("max_tokens", 8000)}}

@@ -7,17 +7,16 @@ from . import adapter, key
 _clients: dict = {}
 
 
-def _client(provider: dict):
+def _client(provider: dict, timeout: float):
     import anthropic
-    name = provider["name"]
-    if name not in _clients:
+    made = (provider["name"], timeout)
+    if made not in _clients:
         extra = {"base_url": provider["base_url"]} if provider.get("base_url") else {}
-        _clients[name] = anthropic.Anthropic(api_key=key(provider), timeout=float(provider.get("timeout_seconds", 240)),
-                                             max_retries=provider.get("sdk_retries", 3), **extra)
-    return _clients[name]
+        _clients[made] = anthropic.Anthropic(api_key=key(provider), timeout=float(timeout), **extra)
+    return _clients[made]
 
 
-@adapter("anthropic-messages")
+@adapter("anthropic-messages", owns=("model", "system", "messages", "max_tokens"))
 def send(provider: dict, model: dict, system: str | None, messages: list[dict], options: dict) -> dict:
     import anthropic
     request = dict(model=model["id"], max_tokens=model.get("max_tokens", 8000), messages=messages)
@@ -34,7 +33,7 @@ def send(provider: dict, model: dict, system: str | None, messages: list[dict], 
             request["system"] = [{"type": "text", "text": system, **mark}]
     request.update(model.get("request") or {})            # the model's own settings, as models.yaml writes them
     try:
-        with _client(provider).messages.stream(**request) as stream:
+        with _client(provider, options["timeout"]).messages.stream(**request) as stream:
             message = stream.get_final_message()
     except anthropic.APIStatusError as e:
         raise RuntimeError(f"error {e.status_code} from the model service: {e.message}") from e
