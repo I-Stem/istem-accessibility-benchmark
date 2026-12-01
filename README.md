@@ -308,8 +308,7 @@ If you use the benchmark, please cite it:
 @misc{bhatnagar2026istem,
   author       = {Bhatnagar, Nilay K.},
   title        = {I-Stem Accessibility Benchmark},
-  organization = {I-Stem},
-  publisher    = {GitHub},
+  organization = {I-Stem and Samora AI},
   year         = {2026},
   version      = {1.0},
   url          = {https://github.com/I-Stem/istem-accessibility-benchmark}
